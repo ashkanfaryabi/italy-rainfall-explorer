@@ -1,0 +1,566 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <title>Italy 10-Year Hourly Precipitation Explorer</title>
+
+  <!-- Leaflet & Chart.js CDNs -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+
+  <style>
+    :root {
+      --bg: #f4f6fa;
+      --card: #ffffff;
+      --text: #1e293b;
+      --muted: #64748b;
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --border: #e2e8f0;
+    }
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; -webkit-tap-highlight-color: transparent; }
+    body { margin: 0; background: var(--bg); color: var(--text); overflow-x: hidden; }
+    header {
+      background: #0f172a; color: #fff; padding: 14px 20px;
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+    }
+    header h1 { margin: 0; font-size: 1.15rem; font-weight: 600; }
+    header .sub { font-size: 0.8rem; color: #94a3b8; margin-top: 2px; }
+    .lang-toggle { display: flex; gap: 6px; }
+    .lang-toggle button {
+      background: transparent; color: #cbd5e1; border: 1px solid #475569;
+      padding: 6px 14px; border-radius: 6px; cursor: pointer; font-weight: 600; font-size: 0.85rem;
+    }
+    .lang-toggle button.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+
+    .container { max-width: 1400px; margin: 14px auto; padding: 0 12px 32px; }
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+      padding: 14px; box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05); margin-bottom: 14px;
+    }
+    .controls-grid {
+      display: grid; grid-template-columns: 1.2fr 1fr; gap: 16px;
+    }
+    @media (max-width: 960px) { .controls-grid { grid-template-columns: 1fr; } }
+
+    #map {
+      height: 360px;
+      min-height: 280px;
+      width: 100%;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      z-index: 1;
+      background: #e2e8f0;
+    }
+    @media (max-width: 640px) { #map { height: 290px; } }
+
+    .form-row { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; align-items: flex-end; }
+    .field { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 120px; }
+    .field label { font-size: 0.8rem; color: var(--muted); font-weight: 600; }
+    input, select {
+      padding: 10px; border: 1px solid var(--border); border-radius: 8px;
+      font-size: 16px;
+      outline: none; background: #fff; color: var(--text); width: 100%;
+    }
+    input:focus { border-color: var(--primary); }
+    .btn {
+      padding: 11px 16px; border: none; border-radius: 8px; cursor: pointer;
+      font-weight: 600; font-size: 0.95rem; background: var(--primary); color: #fff;
+      transition: background 0.15s; min-height: 44px;
+    }
+    .btn:hover { background: var(--primary-hover); }
+    .btn-secondary { background: #e2e8f0; color: #0f172a; }
+    .btn-secondary:hover { background: #cbd5e1; }
+    .btn-success { background: #059669; }
+    .btn-success:hover { background: #047857; }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+
+    @media (max-width: 640px) {
+      .btn-row .btn { flex: 1 1 100%; }
+    }
+
+    .presets { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+    .chip {
+      background: #f1f5f9; border: 1px solid var(--border); border-radius: 999px;
+      padding: 6px 12px; font-size: 0.82rem; cursor: pointer;
+    }
+    .chip:hover { background: #dbeafe; border-color: #93c5fd; color: #1d4ed8; }
+
+    .status {
+      padding: 10px 12px; border-radius: 8px; font-size: 0.85rem;
+      background: #eff6ff; color: #1e40af; border: 1px solid #bfdbfe; margin-top: 8px; word-break: break-word;
+    }
+    .status.error { background: #fef2f2; color: #991b1b; border-color: #fecaca; }
+
+    .kpi-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 10px; margin-bottom: 14px;
+    }
+    .kpi {
+      background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px;
+    }
+    .kpi .label { font-size: 0.72rem; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; }
+    .kpi .value { font-size: 1.3rem; font-weight: 700; margin-top: 4px; color: #0f172a; }
+
+    .charts-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    @media (max-width: 960px) { .charts-grid { grid-template-columns: 1fr; } }
+    .chart-box h3 { margin: 0 0 10px; font-size: 0.95rem; color: #0f172a; }
+    .chart-wrap { position: relative; height: 260px; width: 100%; }
+    @media (max-width: 640px) { .chart-wrap { height: 220px; } }
+
+    .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.86rem; min-width: 300px; }
+    th, td { padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: left; }
+    th { background: #f8fafc; font-weight: 600; color: var(--muted); }
+    tr:hover td { background: #f8fafc; }
+    .note { font-size: 0.78rem; color: var(--muted); margin-top: 8px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1 id="t-title">Italy 10-Year Hourly Precipitation Explorer</h1>
+      <div class="sub" id="t-subtitle">Open-Meteo Historical Weather Archive • Click anywhere on the map or search a city</div>
+    </div>
+    <div class="lang-toggle">
+      <button id="btn-en" class="active" onclick="setLang('en')">EN</button>
+      <button id="btn-it" onclick="setLang('it')">IT</button>
+    </div>
+  </header>
+
+  <div class="container">
+    <div class="card controls-grid">
+      <div>
+        <div id="map"></div>
+        <div class="note" id="t-map-note">Tap or click anywhere on the map to pick coordinates. Use top-right icon to switch between Esri / OpenStreetMap.</div>
+      </div>
+
+      <div>
+        <div class="form-row">
+          <div class="field">
+            <label id="t-search-label">Search City (Italy)</label>
+            <input id="cityInput" type="text" placeholder="e.g. Milano, Roma, Napoli..." />
+          </div>
+          <button class="btn btn-secondary" id="btn-search" onclick="searchCity()">Search</button>
+        </div>
+
+        <div class="presets">
+          <span class="chip" onclick="selectPreset(45.4642, 9.1900, 'Milano')">Milano</span>
+          <span class="chip" onclick="selectPreset(41.9028, 12.4964, 'Roma')">Roma</span>
+          <span class="chip" onclick="selectPreset(44.4056, 8.9463, 'Genova')">Genova</span>
+          <span class="chip" onclick="selectPreset(45.0703, 7.6869, 'Torino')">Torino</span>
+          <span class="chip" onclick="selectPreset(40.8518, 14.2681, 'Napoli')">Napoli</span>
+          <span class="chip" onclick="selectPreset(43.7696, 11.2558, 'Firenze')">Firenze</span>
+          <span class="chip" onclick="selectPreset(45.4408, 12.3155, 'Venezia')">Venezia</span>
+          <span class="chip" onclick="selectPreset(38.1157, 13.3615, 'Palermo')">Palermo</span>
+        </div>
+
+        <div class="form-row">
+          <div class="field">
+            <label id="t-lat-label">Latitude</label>
+            <input id="latInput" type="number" step="0.0001" value="45.4642" />
+          </div>
+          <div class="field">
+            <label id="t-lon-label">Longitude</label>
+            <input id="lonInput" type="number" step="0.0001" value="9.1900" />
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="field">
+            <label id="t-start-label">Start Date</label>
+            <input id="startDate" type="date" value="2016-01-01" />
+          </div>
+          <div class="field">
+            <label id="t-end-label">End Date</label>
+            <input id="endDate" type="date" value="2026-12-21" />
+          </div>
+        </div>
+
+        <div class="form-row btn-row">
+          <button class="btn" id="btn-fetch" onclick="fetchRainfall()">Load 10-Year Data</button>
+          <button class="btn btn-success" id="btn-csv" onclick="downloadCSV()" disabled>Download CSV</button>
+        </div>
+
+        <div id="statusBox" class="status">Ready. Tap the map or press "Load 10-Year Data".</div>
+      </div>
+    </div>
+
+    <div class="kpi-grid">
+      <div class="kpi"><div class="label" id="t-kpi-total">Total Precipitation</div><div class="value" id="kpiTotal">—</div></div>
+      <div class="kpi"><div class="label" id="t-kpi-annual">Avg. Annual Rainfall</div><div class="value" id="kpiAnnual">—</div></div>
+      <div class="kpi"><div class="label" id="t-kpi-wet">Wet Hours (&gt; 0.1 mm)</div><div class="value" id="kpiWet">—</div></div>
+      <div class="kpi"><div class="label" id="t-kpi-heavy">Heavy Hours (&ge; 5 mm)</div><div class="value" id="kpiHeavy">—</div></div>
+      <div class="kpi"><div class="label" id="t-kpi-max">Max Hourly Rainfall</div><div class="value" id="kpiMax">—</div></div>
+    </div>
+
+    <div class="charts-grid">
+      <div class="card chart-box">
+        <h3 id="t-chart-diurnal">Avg. Hourly Precipitation by Hour of Day (0–23h)</h3>
+        <div class="chart-wrap"><canvas id="chartDiurnal"></canvas></div>
+      </div>
+      <div class="card chart-box">
+        <h3 id="t-chart-monthly">Monthly Total Precipitation (All Years Combined Avg.)</h3>
+        <div class="chart-wrap"><canvas id="chartMonthly"></canvas></div>
+      </div>
+      <div class="card chart-box">
+        <h3 id="t-chart-annual">Annual Total Precipitation (mm)</h3>
+        <div class="chart-wrap"><canvas id="chartAnnual"></canvas></div>
+      </div>
+      <div class="card chart-box">
+        <h3 id="t-chart-heavy">Heavy Rain Hours (&ge; 5 mm/h) by Hour of Day</h3>
+        <div class="chart-wrap"><canvas id="chartHeavy"></canvas></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3 style="margin-top:0" id="t-table-title">Top 20 Heaviest Rainy Hours</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>#</th>
+              <th id="t-col-time">Timestamp (Europe/Rome)</th>
+              <th id="t-col-rain">Precipitation (mm)</th>
+            </tr>
+          </thead>
+          <tbody id="topTableBody">
+            <tr><td colspan="3" style="color:#64748b">No data loaded yet.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let currentLang = 'en';
+    let lastRawTimes = [];
+    let lastRawPrecip = [];
+    let lastLabel = 'Milano';
+    let charts = {};
+
+    const i18n = {
+      en: {
+        title: 'Italy 10-Year Hourly Precipitation Explorer',
+        subtitle: 'Open-Meteo Historical Weather Archive • Click anywhere on the map or search a city',
+        mapNote: 'Tap or click anywhere on the map to pick coordinates. Use top-right icon to switch between Esri / OpenStreetMap.',
+        searchLabel: 'Search City (Italy)',
+        searchBtn: 'Search',
+        latLabel: 'Latitude',
+        lonLabel: 'Longitude',
+        startLabel: 'Start Date',
+        endLabel: 'End Date',
+        fetchBtn: 'Load 10-Year Data',
+        csvBtn: 'Download CSV',
+        kpiTotal: 'Total Precipitation',
+        kpiAnnual: 'Avg. Annual Rainfall',
+        kpiWet: 'Wet Hours (> 0.1 mm)',
+        kpiHeavy: 'Heavy Hours (≥ 5 mm)',
+        kpiMax: 'Max Hourly Rainfall',
+        chartDiurnal: 'Avg. Hourly Precipitation by Hour of Day (0–23h)',
+        chartMonthly: 'Avg. Monthly Total Precipitation (mm)',
+        chartAnnual: 'Annual Total Precipitation (mm)',
+        chartHeavy: 'Heavy Rain Hours (≥ 5 mm/h) by Hour of Day',
+        tableTitle: 'Top 20 Heaviest Rainy Hours',
+        colTime: 'Timestamp (Europe/Rome)',
+        colRain: 'Precipitation (mm)',
+        ready: 'Ready. Tap the map or press "Load 10-Year Data".',
+        loading: 'Fetching hourly historical data from Open-Meteo...',
+        loaded: (n, lat, lon) => `Loaded ${n.toLocaleString()} hourly records for (${lat.toFixed(4)}, ${lon.toFixed(4)}).`,
+        errFetch: 'Error fetching data. Check internet connection or date range.',
+        months: ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']
+      },
+      it: {
+        title: 'Esploratore Precipitazioni Orarie Italia (10 Anni)',
+        subtitle: 'Archivio Storico Open-Meteo • Clicca sulla mappa o cerca un comune',
+        mapNote: 'Tocca o clicca sulla mappa per scegliere le coordinate. Usa l’icona in alto a destra per cambiare tra Esri / OpenStreetMap.',
+        searchLabel: 'Cerca Città (Italia)',
+        searchBtn: 'Cerca',
+        latLabel: 'Latitudine',
+        lonLabel: 'Longitudine',
+        startLabel: 'Data Inizio',
+        endLabel: 'Data Fine',
+        fetchBtn: 'Carica Dati 10 Anni',
+        csvBtn: 'Scarica CSV',
+        kpiTotal: 'Precipitazione Totale',
+        kpiAnnual: 'Media Annuale',
+        kpiWet: 'Ore di Pioggia (> 0,1 mm)',
+        kpiHeavy: 'Ore Intense (≥ 5 mm)',
+        kpiMax: 'Massimo Orario',
+        chartDiurnal: 'Precipitazione Media Oraria per Ora del Giorno (0–23h)',
+        chartMonthly: 'Precipitazione Mensile Media (mm)',
+        chartAnnual: 'Precipitazione Totale Annuale (mm)',
+        chartHeavy: 'Ore di Pioggia Intensa (≥ 5 mm/h) per Ora',
+        tableTitle: 'Prime 20 Ore Più Piovose',
+        colTime: 'Data e Ora (Europe/Rome)',
+        colRain: 'Precipitazione (mm)',
+        ready: 'Pronto. Tocca la mappa o premi "Carica Dati 10 Anni".',
+        loading: 'Download dati storici orari da Open-Meteo in corso...',
+        loaded: (n, lat, lon) => `Caricati ${n.toLocaleString()} record orari per (${lat.toFixed(4)}, ${lon.toFixed(4)}).`,
+        errFetch: 'Errore nel recupero dati. Verifica la connessione o le date.',
+        months: ['Gen','Feb','Mar','Apr','Mag','Giu','Lug','Ago','Set','Ott','Nov','Dic']
+      }
+    };
+
+    function setLang(lang) {
+      currentLang = lang;
+      document.getElementById('btn-en').classList.toggle('active', lang === 'en');
+      document.getElementById('btn-it').classList.toggle('active', lang === 'it');
+      const t = i18n[lang];
+      document.getElementById('t-title').textContent = t.title;
+      document.getElementById('t-subtitle').textContent = t.subtitle;
+      document.getElementById('t-map-note').textContent = t.mapNote;
+      document.getElementById('t-search-label').textContent = t.searchLabel;
+      document.getElementById('btn-search').textContent = t.searchBtn;
+      document.getElementById('t-lat-label').textContent = t.latLabel;
+      document.getElementById('t-lon-label').textContent = t.lonLabel;
+      document.getElementById('t-start-label').textContent = t.startLabel;
+      document.getElementById('t-end-label').textContent = t.endLabel;
+      document.getElementById('btn-fetch').textContent = t.fetchBtn;
+      document.getElementById('btn-csv').textContent = t.csvBtn;
+      document.getElementById('t-kpi-total').textContent = t.kpiTotal;
+      document.getElementById('t-kpi-annual').textContent = t.kpiAnnual;
+      document.getElementById('t-kpi-wet').textContent = t.kpiWet;
+      document.getElementById('t-kpi-heavy').textContent = t.kpiHeavy;
+      document.getElementById('t-kpi-max').textContent = t.kpiMax;
+      document.getElementById('t-chart-diurnal').textContent = t.chartDiurnal;
+      document.getElementById('t-chart-monthly').textContent = t.chartMonthly;
+      document.getElementById('t-chart-annual').textContent = t.chartAnnual;
+      document.getElementById('t-chart-heavy').textContent = t.chartHeavy;
+      document.getElementById('t-table-title').textContent = t.tableTitle;
+      document.getElementById('t-col-time').textContent = t.colTime;
+      document.getElementById('t-col-rain').textContent = t.colRain;
+      if (lastRawTimes.length > 0) renderAnalysis(lastRawTimes, lastRawPrecip);
+    }
+
+    // Initialize Map only if Leaflet loaded
+    let map, marker;
+    if (typeof L !== 'undefined') {
+      const esri = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
+        attribution: 'Tiles &copy; Esri',
+        maxZoom: 18
+      });
+      const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '&copy; OpenStreetMap contributors',
+        maxZoom: 19
+      });
+
+      map = L.map('map', {
+        center: [42.8, 12.6],
+        zoom: 6,
+        layers: [esri]
+      });
+
+      L.control.layers({
+        'Esri World Street': esri,
+        'OpenStreetMap': osm
+      }).addTo(map);
+
+      marker = L.marker([45.4642, 9.1900]).addTo(map);
+
+      map.on('click', function (e) {
+        const lat = e.latlng.lat;
+        const lon = e.latlng.lng;
+        updatePoint(lat, lon, `Point_${lat.toFixed(2)}_${lon.toFixed(2)}`, false);
+      });
+
+      // Fix sizing on mobile/iOS load and orientation change
+      setTimeout(() => map.invalidateSize(), 300);
+      window.addEventListener('resize', () => map.invalidateSize());
+    } else {
+      document.getElementById('map').innerHTML =
+        '<div style="padding:20px;color:#991b1b;font-size:0.9rem;">Map library failed to load. Check your internet connection or use the city search / coordinates on the right.</div>';
+    }
+
+    function updatePoint(lat, lon, label, pan = true) {
+      document.getElementById('latInput').value = lat.toFixed(4);
+      document.getElementById('lonInput').value = lon.toFixed(4);
+      lastLabel = label || 'Italy_Point';
+      if (marker && map) {
+        marker.setLatLng([lat, lon]);
+        if (pan) map.setView([lat, lon], 9);
+      }
+    }
+
+    function selectPreset(lat, lon, name) {
+      updatePoint(lat, lon, name, true);
+      fetchRainfall();
+    }
+
+    async function searchCity() {
+      const q = document.getElementById('cityInput').value.trim();
+      if (!q) return;
+      setStatus(i18n[currentLang].loading, false);
+      try {
+        const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=1&country_code=IT&language=it&format=json`;
+        const res = await fetch(url);
+        const data = await res.json();
+        if (data.results && data.results.length > 0) {
+          const r = data.results[0];
+          updatePoint(r.latitude, r.longitude, r.name, true);
+          fetchRainfall();
+        } else {
+          setStatus(`City not found: ${q}`, true);
+        }
+      } catch (err) {
+        setStatus(i18n[currentLang].errFetch, true);
+      }
+    }
+
+    function setStatus(msg, isError) {
+      const box = document.getElementById('statusBox');
+      box.textContent = msg;
+      box.className = isError ? 'status error' : 'status';
+    }
+
+    async function fetchRainfall() {
+      const lat = parseFloat(document.getElementById('latInput').value);
+      const lon = parseFloat(document.getElementById('lonInput').value);
+      const start = document.getElementById('startDate').value;
+      const end = document.getElementById('endDate').value;
+      if (isNaN(lat) || isNaN(lon) || !start || !end) return;
+
+      if (marker) marker.setLatLng([lat, lon]);
+      document.getElementById('btn-fetch').disabled = true;
+      setStatus(i18n[currentLang].loading, false);
+
+      try {
+        const url = `https://archive-api.open-meteo.com/v1/archive?latitude=${lat}&longitude=${lon}&start_date=${start}&end_date=${end}&hourly=precipitation&timezone=Europe%2FRome`;
+        const res = await fetch(url);
+        if (!res.ok) throw new Error('API Error');
+        const data = await res.json();
+
+        const times = data.hourly.time;
+        const precip = data.hourly.precipitation.map(v => (v == null ? 0 : v));
+
+        lastRawTimes = times;
+        lastRawPrecip = precip;
+        document.getElementById('btn-csv').disabled = false;
+
+        renderAnalysis(times, precip);
+        setStatus(i18n[currentLang].loaded(times.length, lat, lon), false);
+      } catch (err) {
+        console.error(err);
+        setStatus(i18n[currentLang].errFetch, true);
+      } finally {
+        document.getElementById('btn-fetch').disabled = false;
+      }
+    }
+
+    function renderAnalysis(times, precip) {
+      let total = 0, wetHours = 0, heavyHours = 0, maxVal = 0;
+      const hourSum = new Array(24).fill(0);
+      const hourCount = new Array(24).fill(0);
+      const hourHeavy = new Array(24).fill(0);
+      const annualMap = {};
+      const monthYearMap = {};
+      const topList = [];
+
+      for (let i = 0; i < times.length; i++) {
+        const ts = times[i];
+        const v = precip[i];
+        total += v;
+        if (v > 0.1) wetHours++;
+        if (v >= 5.0) heavyHours++;
+        if (v > maxVal) maxVal = v;
+
+        const year = ts.slice(0, 4);
+        const ym = ts.slice(0, 7);
+        const hour = parseInt(ts.slice(11, 13), 10);
+
+        hourSum[hour] += v;
+        hourCount[hour]++;
+        if (v >= 5.0) hourHeavy[hour]++;
+
+        annualMap[year] = (annualMap[year] || 0) + v;
+        monthYearMap[ym] = (monthYearMap[ym] || 0) + v;
+
+        if (v > 0) topList.push({ ts, v });
+      }
+
+      const years = Object.keys(annualMap).sort();
+      const avgAnnual = years.length ? total / years.length : 0;
+
+      document.getElementById('kpiTotal').textContent = `${total.toFixed(1)} mm`;
+      document.getElementById('kpiAnnual').textContent = `${avgAnnual.toFixed(1)} mm`;
+      document.getElementById('kpiWet').textContent = wetHours.toLocaleString();
+      document.getElementById('kpiHeavy').textContent = heavyHours.toLocaleString();
+      document.getElementById('kpiMax').textContent = `${maxVal.toFixed(1)} mm`;
+
+      const diurnalLabels = Array.from({ length: 24 }, (_, h) => `${String(h).padStart(2, '0')}:00`);
+      const diurnalAvg = hourSum.map((s, h) => hourCount[h] ? +(s / hourCount[h]).toFixed(4) : 0);
+
+      const monthSum = new Array(12).fill(0);
+      const monthCnt = new Array(12).fill(0);
+      Object.entries(monthYearMap).forEach(([ym, val]) => {
+        const m = parseInt(ym.slice(5, 7), 10) - 1;
+        monthSum[m] += val;
+        monthCnt[m]++;
+      });
+      const monthlyAvg = monthSum.map((s, m) => monthCnt[m] ? +(s / monthCnt[m]).toFixed(1) : 0);
+
+      drawChart('chartDiurnal', 'bar', diurnalLabels, diurnalAvg, 'mm/h', '#2563eb');
+      drawChart('chartMonthly', 'bar', i18n[currentLang].months, monthlyAvg, 'mm', '#0ea5e9');
+      drawChart('chartAnnual', 'line', years, years.map(y => +annualMap[y].toFixed(1)), 'mm', '#059669');
+      drawChart('chartHeavy', 'bar', diurnalLabels, hourHeavy, 'hours', '#dc2626');
+
+      topList.sort((a, b) => b.v - a.v);
+      const top20 = topList.slice(0, 20);
+      const tbody = document.getElementById('topTableBody');
+      tbody.innerHTML = top20.map((row, idx) =>
+        `<tr><td>${idx + 1}</td><td>${row.ts.replace('T', ' ')}</td><td><strong>${row.v.toFixed(1)}</strong></td></tr>`
+      ).join('') || '<tr><td colspan="3">No precipitation recorded.</td></tr>';
+    }
+
+    function drawChart(canvasId, type, labels, data, unit, color) {
+      if (typeof Chart === 'undefined') return;
+      if (charts[canvasId]) charts[canvasId].destroy();
+      const ctx = document.getElementById(canvasId).getContext('2d');
+      charts[canvasId] = new Chart(ctx, {
+        type,
+        data: {
+          labels,
+          datasets: [{
+            label: unit,
+            data,
+            backgroundColor: type === 'line' ? color + '22' : color,
+            borderColor: color,
+            borderWidth: 2,
+            fill: type === 'line',
+            tension: 0.25
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: { y: { beginAtZero: true } }
+        }
+      });
+    }
+
+    function downloadCSV() {
+      if (!lastRawTimes.length) return;
+      let csv = 'timestamp,precipitation_mm\n';
+      for (let i = 0; i < lastRawTimes.length; i++) {
+        csv += `${lastRawTimes[i]},${lastRawPrecip[i]}\n`;
+      }
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.setAttribute('download', `rainfall_${lastLabel}_${document.getElementById('startDate').value}_${document.getElementById('endDate').value}.csv`);
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    // Load Milan automatically on open
+    fetchRainfall();
+  </script>
+</body>
+</html>
